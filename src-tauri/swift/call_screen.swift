@@ -97,6 +97,15 @@ private func look() async -> [String: Any] {
   return ["ok": true, "app": app, "rings": rings.count, "speaking": speaking]
 }
 
+/// A lower-cased browser window title showing a Meet call: "meet – …".
+/// Dia and Arc put the profile first: "work: meet – …".
+private func isMeetTitle(_ title: String) -> Bool {
+  if title.hasPrefix("meet ") { return true }
+  guard let colon = title.range(of: ": ") else { return false }
+  let rest = title[colon.upperBound...]
+  return rest.hasPrefix("meet – ") || rest.hasPrefix("meet - ")
+}
+
 /// The window most likely to be a call: Meet in a browser, or Zoom / Teams.
 @available(macOS 14.0, *)
 private func callWindow(in windows: [SCWindow]) -> (SCWindow, String)? {
@@ -108,7 +117,7 @@ private func callWindow(in windows: [SCWindow]) -> (SCWindow, String)? {
     // A browser window's title is its showing tab's: "Meet – …" for a call
     // (not "Meeting notes"). A Meet tab hidden behind another tab can't be
     // seen at all.
-    if browserIDs.contains(id), title.hasPrefix("meet ") { app = "meet" }
+    if browserIDs.contains(id), isMeetTitle(title) { app = "meet" }
     if zoomIDs.contains(id), title.contains("zoom") { app = "zoom" }
     if teamsIDs.contains(id), title.contains("meeting") || title.contains("call") {
       app = "teams"

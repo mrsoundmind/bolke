@@ -218,6 +218,14 @@ pub fn start(app: &AppHandle) {
         .ok();
 }
 
+/// The outermost app bundle in a program's path: `/Applications/Dia.app`
+/// for a helper deep inside it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn outer_app(path: &str) -> Option<&str> {
+    let end = path.find(".app/").map(|i| i + ".app".len())?;
+    Some(&path[..end])
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     //! Core Audio's process objects (macOS 14+): each app using audio, and
@@ -226,10 +234,10 @@ mod imp {
     use objc2_core_audio::{
         kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyElementMain,
         kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject, kAudioProcessPropertyBundleID,
-        kAudioProcessPropertyIsRunningInput, AudioObjectGetPropertyData,
+        kAudioProcessPropertyIsRunningInput, kAudioProcessPropertyPID, AudioObjectGetPropertyData,
         AudioObjectGetPropertyDataSize, AudioObjectID, AudioObjectPropertyAddress,
     };
-    use objc2_foundation::NSString;
+    use objc2_foundation::{NSBundle, NSString};
     use std::ffi::c_void;
     use std::ptr::NonNull;
 
@@ -307,6 +315,33 @@ mod imp {
         Some(id.to_string())
     }
 
+    /// The app a process belongs to. A browser takes the microphone in a
+    /// helper ("Browser Helper (Aperitif)" inside Dia.app), and the helper's
+    /// own id can't be asked for tabs. Arc and Dia even share one helper id,
+    /// so the app is found from where the helper lives on disk.
+    fn app_id(process: AudioObjectID) -> Option<String> {
+        let mut pid: libc::pid_t = 0;
+        if read(process, kAudioProcessPropertyPID, &mut pid) && pid > 0 {
+            if let Some(id) = outer_app_id(pid) {
+                return Some(id);
+            }
+        }
+        bundle_id(process)
+    }
+
+    fn outer_app_id(pid: libc::pid_t) -> Option<String> {
+        let mut buf = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        // SAFETY: `buf` is writable for the length passed.
+        let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+        if len <= 0 {
+            return None;
+        }
+        let path = String::from_utf8_lossy(&buf[..len as usize]).into_owned();
+        let dir = super::outer_app(&path)?;
+        let bundle = NSBundle::bundleWithPath(&NSString::from_str(dir))?;
+        Some(bundle.bundleIdentifier()?.to_string())
+    }
+
     #[cfg(test)]
     pub fn all_apps() -> Vec<(String, bool)> {
         processes()
@@ -326,7 +361,7 @@ mod imp {
                 let mut running: u32 = 0;
                 read(p, kAudioProcessPropertyIsRunningInput, &mut running) && running != 0
             })
-            .filter_map(bundle_id)
+            .filter_map(app_id)
             .collect()
     }
 }
@@ -433,6 +468,19 @@ mod tests {
         assert_eq!(call_app_name("app.bolke.desktop"), None);
         assert_eq!(call_app_name("parec"), None);
         assert_eq!(call_app_name("com.apple.VoiceMemos"), None);
+    }
+
+    #[test]
+    fn a_helper_belongs_to_the_app_around_it() {
+        assert_eq!(
+            outer_app("/Applications/Dia.app/Contents/Frameworks/ArcCore.framework/Versions/A/Helpers/Browser Helper (Aperitif).app/Contents/MacOS/Browser Helper (Aperitif)"),
+            Some("/Applications/Dia.app")
+        );
+        assert_eq!(
+            outer_app("/Applications/zoom.us.app/Contents/MacOS/zoom.us"),
+            Some("/Applications/zoom.us.app")
+        );
+        assert_eq!(outer_app("/usr/libexec/coreaudiod"), None);
     }
 
     #[test]
