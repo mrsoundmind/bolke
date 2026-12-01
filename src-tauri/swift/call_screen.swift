@@ -97,6 +97,15 @@ private func look() async -> [String: Any] {
   return ["ok": true, "app": app, "rings": rings.count, "speaking": speaking]
 }
 
+/// Where each connected display sits, in the same coordinates as window
+/// frames.
+private func activeDisplayBounds() -> [CGRect] {
+  var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+  var count: UInt32 = 0
+  guard CGGetActiveDisplayList(UInt32(ids.count), &ids, &count) == .success else { return [] }
+  return ids.prefix(Int(count)).map { CGDisplayBounds($0) }
+}
+
 /// A lower-cased browser window title showing a Meet call: "meet – …".
 /// Dia and Arc put the profile first: "work: meet – …".
 private func isMeetTitle(_ title: String) -> Bool {
@@ -110,7 +119,11 @@ private func isMeetTitle(_ title: String) -> Bool {
 @available(macOS 14.0, *)
 private func callWindow(in windows: [SCWindow]) -> (SCWindow, String)? {
   var best: (SCWindow, String, CGFloat)?
+  // A window on no display (a browser's hidden copy of a tab, parked off
+  // screen) makes macOS abort the whole process when it's captured.
+  let displays = activeDisplayBounds()
   for w in windows where w.windowLayer == 0 && w.frame.width >= 400 && w.frame.height >= 300 {
+    guard displays.contains(where: { $0.intersects(w.frame) }) else { continue }
     guard let id = w.owningApplication?.bundleIdentifier else { continue }
     let title = (w.title ?? "").lowercased()
     var app: String?
@@ -241,7 +254,10 @@ private func nameInside(_ ring: Ring, of image: CGImage) -> String? {
   let rect = CGRect(x: ring.x0, y: ring.y1 - corner, width: tw * 2 / 3, height: corner)
   guard let tile = image.cropping(to: rect) else { return nil }
   let request = VNRecognizeTextRequest()
-  request.recognitionLevel = .accurate
+  // Fast, not accurate: on macOS 27 the accurate reader never returns, so
+  // every look timed out and no names were learned. Fast reads a tile's
+  // name in a few milliseconds.
+  request.recognitionLevel = .fast
   request.usesLanguageCorrection = false
   let handler = VNImageRequestHandler(cgImage: tile, options: [:])
   guard (try? handler.perform([request])) != nil, let found = request.results else { return nil }

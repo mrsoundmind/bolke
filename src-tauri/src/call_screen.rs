@@ -66,6 +66,9 @@ mod mac {
     const LOOK_FOR_WINDOW_EVERY: Duration = Duration::from_secs(2);
     /// How often to check again while Screen Recording isn't allowed.
     const ASK_AGAIN: Duration = Duration::from_secs(5);
+    /// Helpers that may stop on their own in one meeting before Bolke gives
+    /// up looking at the call window.
+    const MAX_BREAKS: u32 = 2;
     /// A pause shorter than this is the same stretch of talking.
     const GAP_MS: i64 = 900;
     /// Looking stops once the call has been seen this long...
@@ -328,6 +331,7 @@ mod mac {
             unsafe { bolke_screen_access(1) };
             let mut seen = Seen::new();
             let mut warned = false;
+            let mut broke = 0;
             let why = loop {
                 if !call_names::wants_screen() {
                     break "the meeting ended or the add-on took over";
@@ -341,7 +345,7 @@ mod mac {
                 };
                 let ended = follow(&mut helper, &mut seen, &app, &mut warned);
                 let _ = helper.kill();
-                let _ = helper.wait();
+                let status = helper.wait();
                 match ended {
                     Ended::Stop(why) => break why,
                     Ended::NotAllowed => {
@@ -358,6 +362,14 @@ mod mac {
                         }
                     }
                     Ended::Broke => {
+                        // A helper that keeps crashing would show a crash
+                        // report every few seconds: give up on names from
+                        // the window; they still come from voices.
+                        broke += 1;
+                        warn!("The call-window helper stopped ({status:?})");
+                        if broke >= MAX_BREAKS {
+                            break "the helper kept stopping";
+                        }
                         if !pause(ASK_AGAIN) {
                             break "the meeting ended";
                         }
