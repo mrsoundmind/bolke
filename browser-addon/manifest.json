@@ -23,12 +23,8 @@
   },
   "content_scripts": [
     {
-      "matches": [
-        "https://meet.google.com/*"
-      ],
-      "js": [
-        "meet.js"
-      ],
+      "matches": ["https://meet.google.com/*"],
+      "js": ["meet.js"],
       "run_at": "document_idle"
     },
     {
@@ -41,14 +37,10 @@
         "https://*.zoom.us/j/*",
         "https://app.zoom.com/wc/*"
       ],
-      "js": [
-        "calls.js"
-      ],
+      "js": ["calls.js"],
       "run_at": "document_idle",
       "all_frames": true
     }
   ],
-  "host_permissions": [
-    "http://127.0.0.1:47213/*"
-  ]
+  "host_permissions": ["http://127.0.0.1:47213/*"]
 }
