@@ -1384,17 +1384,6 @@ async snoozeAddon() : Promise<void> {
     await TAURI_INVOKE("snooze_addon");
 },
 /**
- * Shows the add-on's folder in Finder or Explorer.
- */
-async showAddonFolder() : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("show_addon_folder") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * Names a person in a meeting (the same name twice makes them one person);
  * Bolke remembers the voice for the next meeting.
  */

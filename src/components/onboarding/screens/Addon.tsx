@@ -12,10 +12,11 @@ import { useOnboardingStore } from "../onboardingStore";
 
 /** One browser: added, waiting for the add-on, or a button to add it. */
 const BrowserRow: React.FC<{
+  index: number;
   browser: AddonBrowser;
   waiting: boolean;
   onAdd: () => void;
-}> = ({ browser, waiting, onAdd }) => {
+}> = ({ index, browser, waiting, onAdd }) => {
   const { t } = useTranslation();
   const note = browser.added
     ? t("addon.noteAdded", { name: browser.name })
@@ -25,7 +26,10 @@ const BrowserRow: React.FC<{
         ? t("addon.noteStore")
         : t("addon.noteSteps");
   return (
-    <div className="grid grid-cols-[38px_1fr_minmax(112px,auto)] items-center gap-[14px] py-[12px] [&+&]:border-t [&+&]:border-line">
+    <div
+      className="grid grid-cols-[38px_1fr_minmax(112px,auto)] items-center gap-[14px] py-[12px] [&+&]:border-t [&+&]:border-line animate-rise [animation-fill-mode:both] motion-reduce:animate-none"
+      style={{ animationDelay: `${index * 70}ms` }}
+    >
       <span className="grid size-[38px] place-items-center rounded-[10px] bg-wash text-ink-2">
         <Globe size={18} aria-hidden="true" />
       </span>
@@ -43,12 +47,12 @@ const BrowserRow: React.FC<{
         </p>
       </div>
       {browser.added ? (
-        <span className="inline-flex items-center justify-self-end gap-[6px] text-small font-semibold text-moss">
+        <span className="inline-flex items-center justify-self-end gap-[6px] text-small font-semibold text-moss animate-rise motion-reduce:animate-none">
           <DoneMark />
           {t("addon.added")}
         </span>
       ) : waiting ? (
-        <span className="inline-flex items-center justify-self-end gap-[6px] text-small text-ink-3">
+        <span className="inline-flex items-center justify-self-end gap-[6px] text-small text-ink-3 animate-fade motion-reduce:animate-none">
           <Spinner className="shrink-0" />
           {t("addon.waiting")}
         </span>
@@ -115,9 +119,10 @@ export const Addon: React.FC<{
       >
         <div className="flex w-full flex-col gap-[12px] overflow-y-auto">
           <div className="flex w-full flex-col rounded-panel border border-line-strong px-[20px] py-[2px] text-start">
-            {browsers.map((b) => (
+            {browsers.map((b, i) => (
               <BrowserRow
                 key={b.name}
+                index={i}
                 browser={b}
                 waiting={addon.adding?.name === b.name}
                 onAdd={() => addon.add(b.name)}
@@ -127,8 +132,9 @@ export const Addon: React.FC<{
           {steps && addon.adding && (
             <AddonSteps
               browser={addon.adding.name}
-              onOpenAgain={() => addon.add(addon.adding!.name)}
-              onShowFolder={addon.showFolder}
+              folder={addon.adding.opened.folder}
+              onOpenPage={() => addon.add(addon.adding!.name)}
+              onCheck={() => addon.check(addon.adding!.name)}
             />
           )}
         </div>

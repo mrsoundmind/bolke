@@ -3,7 +3,6 @@
 
 use tauri::AppHandle;
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_opener::OpenerExt;
 
 use crate::browser_addon::{self, AddonBrowser, AddonOpened, AddonStatus};
 
@@ -40,14 +39,4 @@ pub fn add_addon(app: AppHandle, browser: String) -> Result<AddonOpened, String>
 #[specta::specta]
 pub fn snooze_addon() {
     browser_addon::snooze();
-}
-
-/// Shows the add-on's folder in Finder or Explorer.
-#[tauri::command]
-#[specta::specta]
-pub fn show_addon_folder(app: AppHandle) -> Result<(), String> {
-    let folder = browser_addon::folder().ok_or("The add-on's folder isn't ready")?;
-    app.opener()
-        .reveal_item_in_dir(folder.join("manifest.json"))
-        .map_err(|e| e.to_string())
 }

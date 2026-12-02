@@ -30,6 +30,7 @@ export function useAddon(preview = false) {
     ]);
     setBrowsers(b);
     setStatus(s);
+    return b;
   }, []);
 
   useEffect(() => {
@@ -63,6 +64,13 @@ export function useAddon(preview = false) {
     reload();
   };
 
+  /** "Check" on the steps: looks again now. */
+  const check = async (name: string) => {
+    if (preview) return false;
+    const b = await reload();
+    return b.some((x) => x.name === name && x.added);
+  };
+
   return {
     browsers,
     status,
@@ -70,6 +78,6 @@ export function useAddon(preview = false) {
     failed,
     add,
     snooze,
-    showFolder: () => !preview && commands.showAddonFolder(),
+    check,
   };
 }

@@ -919,7 +919,6 @@ pub fn run(cli_args: CliArgs) {
             commands::addon::addon_status,
             commands::addon::add_addon,
             commands::addon::snooze_addon,
-            commands::addon::show_addon_folder,
             commands::notes::name_note_person,
             commands::notes::get_voice_names,
             commands::notes::get_summary_models,

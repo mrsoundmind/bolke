@@ -40,7 +40,7 @@ export const AddonCard: React.FC = () => {
   return (
     <section
       aria-label={t("addon.cardTitle")}
-      className="flex flex-col gap-3 rounded-[18px] border border-[rgba(58,120,255,0.55)] bg-[rgba(12,18,40,0.75)] px-[18px] py-4"
+      className="flex flex-col gap-3 rounded-[18px] border border-[rgba(58,120,255,0.55)] bg-[rgba(12,18,40,0.75)] px-[18px] py-4 animate-rise motion-reduce:animate-none"
     >
       <div className="flex flex-wrap items-center gap-[14px]">
         <span
@@ -64,13 +64,13 @@ export const AddonCard: React.FC = () => {
         {added ? (
           <span
             role="status"
-            className="inline-flex items-center gap-[6px] text-small font-semibold text-moss"
+            className="inline-flex items-center gap-[6px] text-small font-semibold text-moss animate-rise motion-reduce:animate-none"
           >
             <DoneMark />
             {t("addon.added")}
           </span>
         ) : waiting ? (
-          <span className="inline-flex items-center gap-2 text-[12px] text-ink-2">
+          <span className="inline-flex items-center gap-2 text-[12px] text-ink-2 animate-fade motion-reduce:animate-none">
             <Spinner className="shrink-0" />
             {t("addon.waiting")}
           </span>
@@ -98,11 +98,12 @@ export const AddonCard: React.FC = () => {
           {t("addon.failed", { name: addon.failed })}
         </span>
       )}
-      {steps && (
+      {steps && addon.adding && (
         <AddonSteps
           browser={shown}
-          onOpenAgain={() => addon.add(shown)}
-          onShowFolder={addon.showFolder}
+          folder={addon.adding.opened.folder}
+          onOpenPage={() => addon.add(shown)}
+          onCheck={() => addon.check(shown)}
         />
       )}
     </section>
@@ -118,7 +119,7 @@ export const AddonPeopleHint: React.FC = () => {
   if (!browser || browser.added) return null;
   const waiting = addon.adding?.name === browser.name;
   return (
-    <div className="flex flex-col gap-3 rounded-[16px] border border-line-strong bg-[rgba(12,18,40,0.6)] px-4 py-3">
+    <div className="flex flex-col gap-3 rounded-[16px] border border-line-strong bg-[rgba(12,18,40,0.6)] px-4 py-3 animate-rise motion-reduce:animate-none">
       <div className="flex flex-wrap items-center gap-[14px]">
         <p className="m-0 min-w-[220px] flex-1 text-[13px] leading-[1.5] text-[#c9d3ee]">
           {t("addon.peopleHint", { name: browser.name })}
@@ -138,11 +139,12 @@ export const AddonPeopleHint: React.FC = () => {
           </button>
         )}
       </div>
-      {waiting && !addon.adding?.opened.store && (
+      {waiting && addon.adding && !addon.adding.opened.store && (
         <AddonSteps
           browser={browser.name}
-          onOpenAgain={() => addon.add(browser.name)}
-          onShowFolder={addon.showFolder}
+          folder={addon.adding.opened.folder}
+          onOpenPage={() => addon.add(browser.name)}
+          onCheck={() => addon.check(browser.name)}
         />
       )}
     </div>
