@@ -13,6 +13,8 @@
   const REPORT_MS = 2000;
   /** A pause shorter than this is the same stretch of talking. */
   const GAP_MS = 700;
+  /** More tiles lit than this at once is a frame, not talking. */
+  const MAX_TALKING = 3;
 
   const host = location.hostname;
   const platform = /zoom\.(us|com)$/.test(host) ? "zoom" : "teams";
@@ -149,8 +151,14 @@
       const name = nameOf(tile);
       if (!name) continue;
       people.add(name);
-      // Every tile "talking" means the hints matched layout, not talk.
-      if (lit.includes(tile) && lit.length < tiles.length) heard(name, now);
+      // Every tile "talking", or a crowd, means the hints matched the
+      // layout, not talk.
+      if (
+        lit.includes(tile) &&
+        lit.length <= MAX_TALKING &&
+        (tiles.length < 2 || lit.length < tiles.length)
+      )
+        heard(name, now);
     }
     for (const el of document.querySelectorAll(any(site.roster))) {
       const name = clean(el.textContent);

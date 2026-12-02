@@ -15,6 +15,8 @@
   const REPORT_MS = 2000;
   /** A pause shorter than this is the same stretch of talking. */
   const GAP_MS = 700;
+  /** More tiles lit than this at once is a frame, not talking. */
+  const MAX_TALKING = 3;
   const TALKING_HINTS = [
     ".Oaajhc",
     ".HX2H7",
@@ -155,14 +157,22 @@
     const now = Date.now();
     readSelf();
     if (selfName) people.add(selfName);
+    const lit = [];
+    let tiles = 0;
     for (const tile of document.querySelectorAll("[data-participant-id]")) {
       // Nested ids belong to the same tile.
       if (tile.parentElement?.closest("[data-participant-id]")) continue;
       const name = nameOf(tile);
       if (!name) continue;
+      tiles++;
       people.add(name);
-      if (talking(tile)) heard(name, now);
+      if (talking(tile)) lit.push(name);
     }
+    // A ring on every tile, or on a crowd, is the layout's frame, not
+    // talking (some windows, like a picture-in-picture call, frame every
+    // tile). People rarely talk more than a few at once.
+    if (lit.length <= MAX_TALKING && (tiles < 2 || lit.length < tiles))
+      for (const name of lit) heard(name, now);
     // The People panel, when open, lists everyone, not only those on screen.
     for (const item of document.querySelectorAll(
       '[role="list"][aria-label="Participants"] [role="listitem"]',

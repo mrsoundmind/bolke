@@ -283,6 +283,7 @@ pub fn tidy(call: &CallNames) -> CallNames {
         }
     }
     joined.sort_by_key(|s| s.start_ms);
+    let joined = without_crowds(joined);
 
     CallNames {
         platform: call.platform.clone(),
@@ -290,6 +291,53 @@ pub fn tidy(call: &CallNames) -> CallNames {
         people: ordered,
         speaking: joined,
     }
+}
+
+/// More people than this "talking" at once is the call's layout lighting
+/// every tile, not talk.
+const MAX_TALKING: usize = 3;
+
+/// Drops stretches spent mostly in a crowd: when more than `MAX_TALKING`
+/// people "talk" at once, the call framed every tile (an older add-on, or a
+/// layout it didn't know), and those moments say nothing about who talked.
+fn without_crowds(speaking: Vec<Speech>) -> Vec<Speech> {
+    let crowded_ms = |s: &Speech| -> i64 {
+        // Every moment another person starts or stops inside this stretch.
+        let mut edges: Vec<i64> = vec![s.start_ms, s.end_ms];
+        for o in &speaking {
+            for t in [o.start_ms, o.end_ms] {
+                if t > s.start_ms && t < s.end_ms {
+                    edges.push(t);
+                }
+            }
+        }
+        edges.sort_unstable();
+        edges.dedup();
+        edges
+            .windows(2)
+            .filter(|w| {
+                let mid = (w[0] + w[1]) / 2;
+                let mut names: Vec<&str> = speaking
+                    .iter()
+                    .filter(|o| o.start_ms <= mid && mid < o.end_ms)
+                    .map(|o| o.name.as_str())
+                    .collect();
+                names.sort_unstable();
+                names.dedup();
+                names.len() > MAX_TALKING
+            })
+            .map(|w| w[1] - w[0])
+            .sum()
+    };
+    let keep: Vec<bool> = speaking
+        .iter()
+        .map(|s| crowded_ms(s) * 2 < (s.end_ms - s.start_ms).max(1))
+        .collect();
+    speaking
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(s, keep)| keep.then_some(s))
+        .collect()
 }
 
 /// A name lower-cased, with only letters, digits and single spaces.
@@ -662,6 +710,48 @@ mod tests {
         let t = tidy(&call);
         assert_eq!(t.people, vec!["Rahul Verma", "Dev Rao"]);
         assert_eq!(t.speaking[0], speech("Rahul Verma", 0, 2_000));
+    }
+
+    #[test]
+    fn everyone_lit_at_once_is_not_talking() {
+        let talk = |name: &str, start_ms, end_ms| Speech {
+            name: name.into(),
+            start_ms,
+            end_ms,
+        };
+        let names = [
+            "Priya Sharma",
+            "Rahul Verma",
+            "Anita Rao",
+            "Dev Rao",
+            "Sam Lee",
+        ];
+        let mut speaking: Vec<Speech> = Vec::new();
+        // The layout lit every tile together, twice.
+        for (start, end) in [(0, 4000), (10_000, 15_000)] {
+            for n in names {
+                speaking.push(talk(n, start, end));
+            }
+        }
+        // Real talk: one at a time, and two over each other for a moment.
+        speaking.push(talk("Priya Sharma", 20_000, 25_000));
+        speaking.push(talk("Rahul Verma", 24_000, 30_000));
+        let call = CallNames {
+            platform: "meet".into(),
+            people: names.iter().map(|n| n.to_string()).collect(),
+            self_name: None,
+            speaking,
+        };
+        let tidied = tidy(&call);
+        assert_eq!(tidied.people.len(), 5);
+        assert_eq!(
+            tidied
+                .speaking
+                .iter()
+                .map(|s| (s.name.as_str(), s.start_ms))
+                .collect::<Vec<_>>(),
+            vec![("Priya Sharma", 20_000), ("Rahul Verma", 24_000)]
+        );
     }
 
     #[test]
