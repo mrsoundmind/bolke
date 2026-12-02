@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { AddonPeopleHint } from "../addon/AddonCard";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import { Check, Copy, Download, RotateCcw, Users } from "lucide-react";
@@ -425,172 +426,184 @@ export const NotePeople: React.FC<NotePeopleProps> = ({
       </ul>
     );
     return (
-      <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-4 items-start">
-        <div
-          role="list"
-          className="flex md:flex-col gap-1 p-2 rounded-[22px] bg-[rgba(14,20,44,0.8)] border border-[rgba(140,170,255,0.12)] overflow-x-auto"
-        >
-          {order.map((p) => {
-            const on = p.id === current.id;
-            return (
-              <button
-                key={p.id}
-                type="button"
-                role="listitem"
-                aria-pressed={on}
-                onClick={() => setPicked(p.id)}
-                className={`flex flex-col gap-[7px] min-w-[150px] md:min-w-0 px-[14px] py-3 rounded-[16px] text-start cursor-pointer ${
-                  on
-                    ? "bg-[rgba(143,194,255,0.12)]"
-                    : "hover:bg-[rgba(143,194,255,0.06)]"
-                }`}
-              >
-                <span className="flex items-center gap-2 text-[14.5px] font-medium text-[#eaf0ff]">
-                  <span
-                    aria-hidden="true"
-                    className="w-[9px] h-[9px] rounded-full shrink-0"
-                    style={{ background: colorOf(p.id) }}
-                  />
-                  <span className="truncate">{nameOf(p.id)}</span>
-                  <small className="ms-auto text-[12px] font-normal text-[#8d9ac0] tabular-nums">
-                    {formatDuration(p.talk_ms, t)}
-                  </small>
-                </span>
-                <span className="block h-1 rounded-sm bg-[rgba(140,170,255,0.12)]">
-                  <span
-                    className="block h-full rounded-sm"
-                    style={{
-                      width: `${Math.max(2, Math.round((p.talk_ms / total) * 100))}%`,
-                      background: colorOf(p.id),
-                    }}
-                  />
-                </span>
-                {!p.name && (
-                  <span className="text-[12px] text-[#8fb4ff]">
-                    {p.choices?.length
-                      ? t("notes.people.maybe", {
-                          names: orList(p.choices),
-                        })
-                      : t("notes.people.nameThem")}
+      <div className="flex flex-col gap-4">
+        {/* Names only guessed: the add-on gets real ones next time. */}
+        {note.kind === "meeting" && order.some((p) => !p.name) && (
+          <AddonPeopleHint />
+        )}
+        <div className="grid grid-cols-1 md:grid-cols-[240px_1fr] gap-4 items-start">
+          <div
+            role="list"
+            className="flex md:flex-col gap-1 p-2 rounded-[22px] bg-[rgba(14,20,44,0.8)] border border-[rgba(140,170,255,0.12)] overflow-x-auto"
+          >
+            {order.map((p) => {
+              const on = p.id === current.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="listitem"
+                  aria-pressed={on}
+                  onClick={() => setPicked(p.id)}
+                  className={`flex flex-col gap-[7px] min-w-[150px] md:min-w-0 px-[14px] py-3 rounded-[16px] text-start cursor-pointer ${
+                    on
+                      ? "bg-[rgba(143,194,255,0.12)]"
+                      : "hover:bg-[rgba(143,194,255,0.06)]"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 text-[14.5px] font-medium text-[#eaf0ff]">
+                    <span
+                      aria-hidden="true"
+                      className="w-[9px] h-[9px] rounded-full shrink-0"
+                      style={{ background: colorOf(p.id) }}
+                    />
+                    <span className="truncate">{nameOf(p.id)}</span>
+                    <small className="ms-auto text-[12px] font-normal text-[#8d9ac0] tabular-nums">
+                      {formatDuration(p.talk_ms, t)}
+                    </small>
                   </span>
-                )}
-                {p.name && p.from_call && (
-                  <span className="text-[12px] text-[#9fe8c8]">
-                    {t("notes.people.fromCall")}
+                  <span className="block h-1 rounded-sm bg-[rgba(140,170,255,0.12)]">
+                    <span
+                      className="block h-full rounded-sm"
+                      style={{
+                        width: `${Math.max(2, Math.round((p.talk_ms / total) * 100))}%`,
+                        background: colorOf(p.id),
+                      }}
+                    />
                   </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        <section
-          aria-labelledby="person-name"
-          className="flex flex-col gap-[18px] px-6 py-[22px] rounded-[22px] bg-[rgba(14,20,44,0.8)] border border-[rgba(140,170,255,0.12)] min-w-0"
-        >
-          <div className="flex items-baseline gap-3 flex-wrap">
-            <h2 id="person-name" className="m-0 text-[22px] font-medium">
-              {nameOf(current.id)}
-            </h2>
-            <span className="text-[13px] text-[#8d9ac0]">
-              {t("notes.people.talked", {
-                time: formatDuration(current.talk_ms, t),
-                percent: Math.round((current.talk_ms / total) * 100),
-              })}
-            </span>
-            <button
-              type="button"
-              onClick={() => setNaming(current.id)}
-              className="ms-auto text-[13px] font-medium text-[#8fb4ff] underline underline-offset-[3px] cursor-pointer hover:text-white"
-            >
-              {current.name ? t("notes.people.rename") : t("notes.people.who")}
-            </button>
+                  {!p.name && (
+                    <span className="text-[12px] text-[#8fb4ff]">
+                      {p.choices?.length
+                        ? t("notes.people.maybe", {
+                            names: orList(p.choices),
+                          })
+                        : t("notes.people.nameThem")}
+                    </span>
+                  )}
+                  {p.name && p.from_call && (
+                    <span className="text-[12px] text-[#9fe8c8]">
+                      {t("notes.people.fromCall")}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
 
-          {naming === current.id && namingForm}
-
-          {card && !card.gist ? (
-            // Written before cards had a gist: those copied what was said.
-            <div className="flex items-center justify-between gap-3 flex-wrap rounded-[12px] border border-[#2a3a66] bg-[#121c3a] px-[14px] py-[12px]">
-              <span className="text-[14px] text-[#c9d4f2]">
-                {summarizing
-                  ? t("notes.ai.writing")
-                  : t("notes.people.outdated")}
+          <section
+            aria-labelledby="person-name"
+            className="flex flex-col gap-[18px] px-6 py-[22px] rounded-[22px] bg-[rgba(14,20,44,0.8)] border border-[rgba(140,170,255,0.12)] min-w-0"
+          >
+            <div className="flex items-baseline gap-3 flex-wrap">
+              <h2 id="person-name" className="m-0 text-[22px] font-medium">
+                {nameOf(current.id)}
+              </h2>
+              <span className="text-[13px] text-[#8d9ac0]">
+                {t("notes.people.talked", {
+                  time: formatDuration(current.talk_ms, t),
+                  percent: Math.round((current.talk_ms / total) * 100),
+                })}
               </span>
-              {!summarizing && (
-                <button
-                  type="button"
-                  className={smallBtn}
-                  onClick={onSummarize}
-                >
-                  {t("notes.ai.again")}
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setNaming(current.id)}
+                className="ms-auto text-[13px] font-medium text-[#8fb4ff] underline underline-offset-[3px] cursor-pointer hover:text-white"
+              >
+                {current.name
+                  ? t("notes.people.rename")
+                  : t("notes.people.who")}
+              </button>
             </div>
-          ) : card ? (
-            <>
-              {card.gist && (
-                <p
-                  className="m-0 ps-[14px] border-s-[3px] text-[17px] leading-[1.55] text-[#eaf0ff] select-text"
-                  style={{ borderColor: colorOf(current.id) }}
-                >
-                  {card.gist}
-                </p>
-              )}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-[22px]">
-                {(card.said ?? []).length > 0 && (
-                  <div className="flex flex-col gap-[10px]">
-                    <span className={label}>{t("notes.ai.mainPoints")}</span>
-                    {points(card.said)}
-                  </div>
+
+            {naming === current.id && namingForm}
+
+            {card && !card.gist ? (
+              // Written before cards had a gist: those copied what was said.
+              <div className="flex items-center justify-between gap-3 flex-wrap rounded-[12px] border border-[#2a3a66] bg-[#121c3a] px-[14px] py-[12px]">
+                <span className="text-[14px] text-[#c9d4f2]">
+                  {summarizing
+                    ? t("notes.ai.writing")
+                    : t("notes.people.outdated")}
+                </span>
+                {!summarizing && (
+                  <button
+                    type="button"
+                    className={smallBtn}
+                    onClick={onSummarize}
+                  >
+                    {t("notes.ai.again")}
+                  </button>
                 )}
-                <div className="flex flex-col gap-[18px]">
-                  {(card.agreed ?? []).length > 0 && (
-                    <div className="flex flex-col gap-[10px]">
-                      <span className={label}>{t("notes.ai.agreed")}</span>
-                      {points(card.agreed)}
-                    </div>
-                  )}
-                  {(card.will_do ?? []).length > 0 && (
-                    <div className="flex flex-col gap-[10px]">
-                      <span className={label}>{t("notes.ai.willDo")}</span>
-                      {points(card.will_do)}
-                    </div>
-                  )}
-                </div>
               </div>
-            </>
-          ) : (
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <span className="text-[14px] text-[#c9d4f2]">
-                {summarizing
-                  ? t("notes.ai.writing")
-                  : tooLittle
-                    ? t("notes.people.tooLittle", { name: nameOf(current.id) })
-                    : t("notes.people.noSummary", { name: nameOf(current.id) })}
-              </span>
-              {!summarizing && !tooLittle && (
-                <button
-                  type="button"
-                  className={smallBtn}
-                  onClick={onSummarize}
-                >
-                  {t("notes.people.writeSummary")}
-                </button>
-              )}
-            </div>
-          )}
+            ) : card ? (
+              <>
+                {card.gist && (
+                  <p
+                    className="m-0 ps-[14px] border-s-[3px] text-[17px] leading-[1.55] text-[#eaf0ff] select-text"
+                    style={{ borderColor: colorOf(current.id) }}
+                  >
+                    {card.gist}
+                  </p>
+                )}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-[22px]">
+                  {(card.said ?? []).length > 0 && (
+                    <div className="flex flex-col gap-[10px]">
+                      <span className={label}>{t("notes.ai.mainPoints")}</span>
+                      {points(card.said)}
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-[18px]">
+                    {(card.agreed ?? []).length > 0 && (
+                      <div className="flex flex-col gap-[10px]">
+                        <span className={label}>{t("notes.ai.agreed")}</span>
+                        {points(card.agreed)}
+                      </div>
+                    )}
+                    {(card.will_do ?? []).length > 0 && (
+                      <div className="flex flex-col gap-[10px]">
+                        <span className={label}>{t("notes.ai.willDo")}</span>
+                        {points(card.will_do)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <span className="text-[14px] text-[#c9d4f2]">
+                  {summarizing
+                    ? t("notes.ai.writing")
+                    : tooLittle
+                      ? t("notes.people.tooLittle", {
+                          name: nameOf(current.id),
+                        })
+                      : t("notes.people.noSummary", {
+                          name: nameOf(current.id),
+                        })}
+                </span>
+                {!summarizing && !tooLittle && (
+                  <button
+                    type="button"
+                    className={smallBtn}
+                    onClick={onSummarize}
+                  >
+                    {t("notes.people.writeSummary")}
+                  </button>
+                )}
+              </div>
+            )}
 
-          {onReadWords && (
-            <button
-              type="button"
-              onClick={() => onReadWords(current.id)}
-              className="self-start p-0 bg-transparent border-0 text-[13.5px] text-[#8fb4ff] cursor-pointer hover:text-white"
-            >
-              {t("notes.people.readWords", { count: turns })}
-            </button>
-          )}
-        </section>
+            {onReadWords && (
+              <button
+                type="button"
+                onClick={() => onReadWords(current.id)}
+                className="self-start p-0 bg-transparent border-0 text-[13.5px] text-[#8fb4ff] cursor-pointer hover:text-white"
+              >
+                {t("notes.people.readWords", { count: turns })}
+              </button>
+            )}
+          </section>
+        </div>
       </div>
     );
   }

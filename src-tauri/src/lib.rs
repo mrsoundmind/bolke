@@ -4,6 +4,7 @@ mod apple_intelligence;
 mod audio_feedback;
 pub mod audio_toolkit;
 mod autostart;
+mod browser_addon;
 mod call_audio;
 mod call_names;
 mod call_place;
@@ -282,6 +283,7 @@ fn initialize_core_logic(app_handle: &AppHandle) {
     tauri::async_runtime::spawn(commands::notes::rescue_meetings(app_handle.clone()));
     reminders::start(app_handle);
     call_watch::start(app_handle);
+    browser_addon::init(app_handle);
     call_names::listen();
 
     // Note: Shortcuts are NOT initialized here.
@@ -913,6 +915,11 @@ pub fn run(cli_args: CliArgs) {
             commands::notes::download_speaker_models,
             commands::notes::cancel_speaker_models_download,
             commands::notes::find_note_people,
+            commands::addon::addon_browsers,
+            commands::addon::addon_status,
+            commands::addon::add_addon,
+            commands::addon::snooze_addon,
+            commands::addon::show_addon_folder,
             commands::notes::name_note_person,
             commands::notes::get_voice_names,
             commands::notes::get_summary_models,

@@ -412,3 +412,22 @@ public func bolkeWindowTitles(_ bundleID: UnsafePointer<CChar>?) -> UnsafeMutabl
 private func runningPIDs(_ id: String) -> [Int32] {
   NSRunningApplication.runningApplications(withBundleIdentifier: id).map { $0.processIdentifier }
 }
+
+/// Where the app with this bundle id is installed, or null.
+@_cdecl("bolke_app_path")
+public func bolkeAppPath(_ bundleID: UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>? {
+  guard let bundleID,
+    let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: String(cString: bundleID))
+  else { return nil }
+  return strdup(url.path)
+}
+
+/// The bundle id of the browser that opens web links, or null.
+@_cdecl("bolke_default_browser")
+public func bolkeDefaultBrowser() -> UnsafeMutablePointer<CChar>? {
+  guard let link = URL(string: "https://example.com"),
+    let app = NSWorkspace.shared.urlForApplication(toOpen: link),
+    let id = Bundle(url: app)?.bundleIdentifier
+  else { return nil }
+  return strdup(id)
+}

@@ -54,6 +54,13 @@ struct Report {
     speaking: Vec<ReportSpeech>,
 }
 
+/// What the add-on sends when it starts: the names its browser gives itself.
+#[derive(Debug, Default, Deserialize)]
+struct Hello {
+    #[serde(default)]
+    brands: Vec<String>,
+}
+
 #[derive(Debug, Deserialize)]
 struct ReportSpeech {
     name: String,
@@ -94,7 +101,12 @@ pub fn begin(wav: &Path, started_ms: i64) {
 
 /// Stops keeping reports. What came in is already on disk.
 pub fn end() {
-    if let Some(c) = collecting().take() {
+    let ended = collecting().take();
+    let from_addon = ended
+        .as_ref()
+        .is_some_and(|c| !c.names.platform.is_empty() && !c.names.platform.starts_with("screen"));
+    crate::browser_addon::meeting_ended(from_addon);
+    if let Some(c) = ended {
         if !c.names.people.is_empty() {
             let tidied = tidy(&c.names);
             info!(
@@ -472,13 +484,23 @@ fn answer(stream: TcpStream) -> std::io::Result<()> {
 
     let (status, body) = match (method, path) {
         ("GET", "/bolke") => ("200 OK", status_json()),
-        ("POST", "/call") if !from_addon => ("403 Forbidden", "{}".to_string()),
-        ("POST", "/call") if length > MAX_BODY => ("413 Payload Too Large", "{}".to_string()),
+        ("POST", "/call" | "/hello") if !from_addon => ("403 Forbidden", "{}".to_string()),
+        ("POST", "/call" | "/hello") if length > MAX_BODY => {
+            ("413 Payload Too Large", "{}".to_string())
+        }
+        ("POST", "/hello") => {
+            let mut body = vec![0u8; length];
+            reader.read_exact(&mut body)?;
+            let hello: Hello = serde_json::from_slice(&body).unwrap_or_default();
+            crate::browser_addon::hello(&hello.brands);
+            ("200 OK", status_json())
+        }
         ("POST", "/call") => {
             let mut body = vec![0u8; length];
             reader.read_exact(&mut body)?;
             match serde_json::from_slice::<Report>(&body) {
                 Ok(report) => {
+                    crate::browser_addon::hello(&[]);
                     take_report(report);
                     ("200 OK", status_json())
                 }

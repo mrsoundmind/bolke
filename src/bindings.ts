@@ -1354,6 +1354,47 @@ async findNotePeople(id: number) : Promise<Result<Note, string>> {
 }
 },
 /**
+ * The browsers on this computer, the default first.
+ */
+async addonBrowsers() : Promise<AddonBrowser[]> {
+    return await TAURI_INVOKE("addon_browsers");
+},
+/**
+ * Whether the Meetings tab should offer the add-on, and for which browser.
+ */
+async addonStatus() : Promise<AddonStatus> {
+    return await TAURI_INVOKE("addon_status");
+},
+/**
+ * Opens Bolke's store page in that browser, or its add-ons page with the
+ * add-on's folder copied for "Load unpacked".
+ */
+async addAddon(browser: string) : Promise<Result<AddonOpened, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("add_addon", { browser }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * "Not now" on the Meetings tab.
+ */
+async snoozeAddon() : Promise<void> {
+    await TAURI_INVOKE("snooze_addon");
+},
+/**
+ * Shows the add-on's folder in Finder or Explorer.
+ */
+async showAddonFolder() : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("show_addon_folder") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Names a person in a meeting (the same name twice makes them one person);
  * Bolke remembers the voice for the next meeting.
  */
@@ -1524,6 +1565,53 @@ export type ActionPoint = { text: string;
  * Ticked off by the user.
  */
 done?: boolean }
+/**
+ * A browser on this computer, for the screens that add the add-on.
+ */
+export type AddonBrowser = { name: string; 
+/**
+ * It opens web links.
+ */
+default: boolean; 
+/**
+ * Bolke can help add the add-on to it.
+ */
+can_add: boolean; 
+/**
+ * One click in its add-on store; otherwise three steps on its
+ * add-ons page.
+ */
+in_store: boolean; 
+/**
+ * The add-on is known to be in it.
+ */
+added: boolean }
+/**
+ * What "Add to …" did.
+ */
+export type AddonOpened = { 
+/**
+ * It opened the store page: one click there.
+ */
+store: boolean; 
+/**
+ * The add-on's folder, copied for "Load unpacked".
+ */
+folder: string }
+/**
+ * What the Meetings tab shows about the add-on.
+ */
+export type AddonStatus = { 
+/**
+ * Suggest adding it here: the browser of a recent call that got no
+ * names from it, unless the user said "Not now".
+ */
+suggest: AddonBrowser | null; 
+/**
+ * The browser of the last call that got no names from the add-on,
+ * "Not now" or not (for a meeting's People tab).
+ */
+missing_in: AddonBrowser | null }
 /**
  * The container-level `serde(default)` (backed by the `Default` impl below)
  * guarantees every field — including ones added in the future — falls back to

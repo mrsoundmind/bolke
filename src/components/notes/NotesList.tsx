@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { AddonCard } from "../addon/AddonCard";
 import { Trans, useTranslation } from "react-i18next";
 import { open, ask } from "@tauri-apps/plugin-dialog";
 import {
@@ -214,6 +215,8 @@ export const NotesList: React.FC<NotesListProps> = ({
           )}
         </div>
       </div>
+
+      {meetings && <AddonCard />}
 
       {meetings ? (
         <div className="grid grid-cols-1 gap-4">

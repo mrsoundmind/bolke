@@ -60,3 +60,21 @@ chrome.runtime.onMessage.addListener((message, _sender, reply) => {
   }
   return false;
 });
+
+/** Tells Bolke the add-on is in this browser, so its screens stop asking. */
+async function hello() {
+  const brands = (navigator.userAgentData?.brands || []).map((b) => b.brand);
+  if (/Firefox\//.test(navigator.userAgent)) brands.push("Firefox");
+  try {
+    await fetch(`${BOLKE}/hello`, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ brands }),
+    });
+  } catch {
+    // Bolke isn't open; the next start or call tells it.
+  }
+}
+
+chrome.runtime.onInstalled.addListener(hello);
+chrome.runtime.onStartup.addListener(hello);

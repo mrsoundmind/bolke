@@ -182,7 +182,9 @@ pub fn start(app: &AppHandle) {
                     }
                     // A meeting started by hand during a call: learn where.
                     if busy && place.is_none() {
-                        place = Some(call_place::find(&id, name));
+                        let here = call_place::find(&id, name);
+                        crate::browser_addon::call_in(name, here.service.as_deref());
+                        place = Some(here);
                     }
                 }
                 let tab_open = found.is_none()
@@ -200,6 +202,7 @@ pub fn start(app: &AppHandle) {
                             here.service.as_deref().unwrap_or("no known service")
                         );
                         crate::overlay::show_call_prompt(&app, &here);
+                        crate::browser_addon::call_in(name, here.service.as_deref());
                         place = Some(here);
                     }
                     Step::Withdraw => {
