@@ -7,6 +7,7 @@
 //
 // Called from Rust (src/call_screen.rs) on a background thread.
 
+import AppKit
 import CoreGraphics
 import Foundation
 import ScreenCaptureKit
@@ -26,7 +27,60 @@ private let teamsIDs: Set<String> = ["com.microsoft.teams2", "com.microsoft.team
 private let notNames: Set<String> = [
   "you", "presentation", "presenting", "pin", "unpin", "mute", "muted",
   "more options", "remove", "meeting details", "people", "chat", "activities",
+  "raise hand", "leave", "leave call", "present now", "share", "react", "reactions",
+  "turn on captions", "captions", "camera", "microphone", "mic", "video", "unmute",
+  "stop video", "start video", "participants", "host", "co-host", "recording",
+  "view", "more", "apps", "whiteboard", "rooms", "breakout rooms", "join", "end",
 ]
+
+/// The careful text reader takes ~14 s to load the first time in a process
+/// (longer than a look may take), then reads a name in a few ms. Until it
+/// has loaded in the background, the quick reader stands in.
+private final class Reader: @unchecked Sendable {
+  private let lock = NSLock()
+  private var warm = false
+  private var warming = false
+  private var looks = 0
+
+  private func locked<T>(_ body: () -> T) -> T {
+    lock.lock()
+    defer { lock.unlock() }
+    return body()
+  }
+
+  var isWarm: Bool { locked { warm } }
+
+  /// Starts loading the careful reader once, on `image`.
+  func warmUp(on image: CGImage) {
+    let start = locked { () -> Bool in
+      if warm || warming { return false }
+      warming = true
+      return true
+    }
+    guard start else { return }
+    DispatchQueue.global(qos: .utility).async {
+      let request = VNRecognizeTextRequest()
+      request.recognitionLevel = .accurate
+      request.usesLanguageCorrection = false
+      try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+      self.locked {
+        self.warm = true
+        self.warming = false
+      }
+    }
+  }
+
+  /// Whether this look should also read every name on screen: about every
+  /// ten seconds, once the careful reader is ready.
+  func timeForRoster() -> Bool {
+    locked {
+      looks += 1
+      return warm && looks % 20 == 1
+    }
+  }
+}
+
+private let reader = Reader()
 
 private func json(_ object: [String: Any]) -> UnsafeMutablePointer<CChar>? {
   let data = (try? JSONSerialization.data(withJSONObject: object)) ?? Data("{}".utf8)
@@ -87,6 +141,7 @@ private func look() async -> [String: Any] {
       contentFilter: filter, configuration: config)
   else { return ["ok": false, "error": "capture_failed"] }
 
+  reader.warmUp(on: image)
   let rings = talkingRings(in: image)
   var speaking: [String] = []
   for ring in rings {
@@ -94,7 +149,9 @@ private func look() async -> [String: Any] {
       speaking.append(name)
     }
   }
-  return ["ok": true, "app": app, "rings": rings.count, "speaking": speaking]
+  var result: [String: Any] = ["ok": true, "app": app, "rings": rings.count, "speaking": speaking]
+  if reader.timeForRoster() { result["seen"] = namesOnScreen(image) }
+  return result
 }
 
 /// Where each connected display sits, in the same coordinates as window
@@ -130,7 +187,15 @@ private func callWindow(in windows: [SCWindow]) -> (SCWindow, String)? {
     // A browser window's title is its showing tab's: "Meet – …" for a call
     // (not "Meeting notes"). A Meet tab hidden behind another tab can't be
     // seen at all.
-    if browserIDs.contains(id), isMeetTitle(title) { app = "meet" }
+    if browserIDs.contains(id) {
+      if isMeetTitle(title) { app = "meet" }
+      // "Meeting with … | Microsoft Teams", "Zoom Meeting" / "Zoom Workplace".
+      else if title.contains("| microsoft teams"), title.contains("meeting") || title.contains("call") {
+        app = "teams"
+      } else if title.contains("zoom meeting") || title.contains("zoom workplace") {
+        app = "zoom"
+      }
+    }
     if zoomIDs.contains(id), title.contains("zoom") { app = "zoom" }
     if teamsIDs.contains(id), title.contains("meeting") || title.contains("call") {
       app = "teams"
@@ -250,19 +315,51 @@ private func talkingRings(in image: CGImage) -> [Ring] {
 /// Meet, Zoom and Teams all put it. Only that corner is read, to be quick.
 private func nameInside(_ ring: Ring, of image: CGImage) -> String? {
   let tw = max(1, ring.x1 - ring.x0), th = max(1, ring.y1 - ring.y0)
-  let corner = max(40, th / 4)
-  let rect = CGRect(x: ring.x0, y: ring.y1 - corner, width: tw * 2 / 3, height: corner)
-  guard let tile = image.cropping(to: rect) else { return nil }
-  let request = VNRecognizeTextRequest()
-  // Fast, not accurate: on macOS 27 the accurate reader never returns, so
-  // every look timed out and no names were learned. Fast reads a tile's
-  // name in a few milliseconds.
-  request.recognitionLevel = .fast
-  request.usesLanguageCorrection = false
-  let handler = VNImageRequestHandler(cgImage: tile, options: [:])
-  guard (try? handler.perform([request])) != nil, let found = request.results else { return nil }
+  // The ring's edges are found along their straight parts: with rounded
+  // corners the tile starts further left, and so does its name. Without
+  // this margin the first letters were cut off ("ita" for "Anita").
+  let margin = max(24, tw / 16)
+  let corner = max(48, th / 4)
+  let x0 = max(0, ring.x0 - margin)
+  let rect = CGRect(
+    x: x0, y: max(0, ring.y1 - corner),
+    width: min(image.width - x0, tw * 6 / 7 + margin), height: corner + 4)
+  guard let tile = image.cropping(to: rect).flatMap({ enlarged($0, by: 2) }) else { return nil }
 
   var best: (String, Double)?
+  for (name, box) in names(in: tile) {
+    // Vision's boxes have a bottom-left origin: low y is near the bottom.
+    let score = Double(box.minY + box.minX * 0.5)
+    if best == nil || score < best!.1 { best = (name, score) }
+  }
+  return best?.0
+}
+
+/// Every name-like line of text in the call window: the names on all the
+/// tiles, so a name cut short on a talking tile can be put right.
+private func namesOnScreen(_ image: CGImage) -> [String] {
+  var seen: [String] = []
+  for (name, _) in names(in: image) where !seen.contains(name) {
+    // A name is a few words, with no digits or punctuation of a clock,
+    // meeting code or address.
+    let words = name.split(separator: " ")
+    guard (1...4).contains(words.count), name.count <= 32,
+      name.rangeOfCharacter(from: CharacterSet(charactersIn: "0123456789:|/@#?!")) == nil
+    else { continue }
+    seen.append(name)
+  }
+  return seen
+}
+
+/// Lines of text that could be a name, with where each sits (0-1, bottom-left
+/// origin). The careful reader once it's loaded, else the quick one.
+private func names(in image: CGImage) -> [(String, CGRect)] {
+  let request = VNRecognizeTextRequest()
+  request.recognitionLevel = reader.isWarm ? .accurate : .fast
+  request.usesLanguageCorrection = false
+  let handler = VNImageRequestHandler(cgImage: image, options: [:])
+  guard (try? handler.perform([request])) != nil, let found = request.results else { return [] }
+  var out: [(String, CGRect)] = []
   for observation in found {
     guard let text = observation.topCandidates(1).first?.string else { continue }
     let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -270,10 +367,48 @@ private func nameInside(_ ring: Ring, of image: CGImage) -> String? {
     guard name.count >= 2, name.count <= 40, !notNames.contains(lower),
       name.rangeOfCharacter(from: .letters) != nil
     else { continue }
-    // Vision's boxes have a bottom-left origin: low y is near the bottom.
-    let box = observation.boundingBox
-    let score = Double(box.minY + box.minX * 0.5)
-    if best == nil || score < best!.1 { best = (name, score) }
+    out.append((name, observation.boundingBox))
   }
-  return best?.0
+  return out
+}
+
+/// A copy `by` times bigger: small text reads better large.
+private func enlarged(_ image: CGImage, by factor: Int) -> CGImage? {
+  let w = image.width * factor, h = image.height * factor
+  guard
+    let ctx = CGContext(
+      data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+  else { return nil }
+  ctx.interpolationQuality = .high
+  ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+  return ctx.makeImage()
+}
+
+/// The titles of an app's windows (a browser's name their showing tabs), as
+/// a JSON list. For when the browser won't list its tabs. Titles need Screen
+/// Recording to be allowed; without it the list is empty.
+@_cdecl("bolke_window_titles")
+public func bolkeWindowTitles(_ bundleID: UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>? {
+  guard let bundleID else { return strdup("[]") }
+  let id = String(cString: bundleID)
+  var pids = Set<Int32>()
+  for app in runningPIDs(id) { pids.insert(app) }
+  var titles: [String] = []
+  let info = CGWindowListCopyWindowInfo([.excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+  for w in info {
+    guard let pid = w[kCGWindowOwnerPID as String] as? Int32, pids.contains(pid),
+      (w[kCGWindowLayer as String] as? Int) == 0,
+      let title = w[kCGWindowName as String] as? String, !title.isEmpty, !titles.contains(title)
+    else { continue }
+    titles.append(title)
+  }
+  let data = (try? JSONSerialization.data(withJSONObject: titles)) ?? Data("[]".utf8)
+  return strdup(String(decoding: data, as: UTF8.self))
+}
+
+/// Process ids of the running app with this bundle id.
+private func runningPIDs(_ id: String) -> [Int32] {
+  NSRunningApplication.runningApplications(withBundleIdentifier: id).map { $0.processIdentifier }
 }

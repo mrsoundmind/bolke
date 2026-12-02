@@ -91,6 +91,9 @@ mod mac {
         app: String,
         #[serde(default)]
         speaking: Vec<String>,
+        /// Every name-like text in the window, now and then.
+        #[serde(default)]
+        seen: Vec<String>,
         #[serde(default)]
         error: String,
     }
@@ -151,6 +154,10 @@ mod mac {
         open: HashMap<String, (i64, i64)>,
         talk: HashMap<String, i64>,
         people: Vec<String>,
+        /// Names read anywhere in the window: spellings to put cut-off
+        /// readings right.
+        on_screen: Vec<String>,
+        new_on_screen: bool,
         finished: Vec<(String, i64, i64)>,
         last_send: Instant,
         /// Since when the call window hasn't been found.
@@ -169,6 +176,8 @@ mod mac {
                 open: HashMap::new(),
                 talk: HashMap::new(),
                 people: Vec::new(),
+                on_screen: Vec::new(),
+                new_on_screen: false,
                 finished: Vec::new(),
                 last_send: now,
                 unseen_since: None,
@@ -182,6 +191,12 @@ mod mac {
             if frame.ok {
                 self.seen_for += LOOK_EVERY;
                 self.app = frame.app;
+                for name in frame.seen {
+                    if !self.on_screen.contains(&name) {
+                        self.on_screen.push(name);
+                        self.new_on_screen = true;
+                    }
+                }
                 for name in frame.speaking {
                     if !self.people.contains(&name) {
                         debug!("Saw a new person talking in the call window");
@@ -203,7 +218,9 @@ mod mac {
                     true
                 }
             });
-            if self.last_send.elapsed() >= Duration::from_secs(2) && !self.finished.is_empty() {
+            if self.last_send.elapsed() >= Duration::from_secs(2)
+                && (!self.finished.is_empty() || self.new_on_screen)
+            {
                 self.send();
             }
             self.time_to_stop()
@@ -226,12 +243,11 @@ mod mac {
         }
 
         fn send(&mut self) {
-            if !self.finished.is_empty() {
-                call_names::add_from_screen(
-                    &self.app,
-                    self.people.clone(),
-                    std::mem::take(&mut self.finished),
-                );
+            if !self.finished.is_empty() || self.new_on_screen {
+                let mut people = self.people.clone();
+                people.extend(self.on_screen.iter().cloned());
+                call_names::add_from_screen(&self.app, people, std::mem::take(&mut self.finished));
+                self.new_on_screen = false;
             }
             self.last_send = Instant::now();
         }

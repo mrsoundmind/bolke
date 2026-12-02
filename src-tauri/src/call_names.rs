@@ -96,8 +96,10 @@ pub fn begin(wav: &Path, started_ms: i64) {
 pub fn end() {
     if let Some(c) = collecting().take() {
         if !c.names.people.is_empty() {
+            let tidied = tidy(&c.names);
             info!(
-                "Names from the call: {} people, {} stretches of talking",
+                "Names from the call: {} people ({} readings), {} stretches of talking",
+                tidied.people.len(),
                 c.names.people.len(),
                 c.names.speaking.len()
             );
@@ -109,6 +111,244 @@ pub fn end() {
 pub fn load(wav: &Path) -> Option<CallNames> {
     let text = std::fs::read_to_string(sidecar_for(wav)).ok()?;
     serde_json::from_str(&text).ok()
+}
+
+/// The same call, with each person under one name.
+///
+/// Names read off the call window come in pieces and misspellings:
+/// "ita Kapoor" and "Anita Kap or" for one Anita Kapoor. Each
+/// reading is put with the longer name it is a piece of, or nearly is, and
+/// the group takes its most-read full spelling. A piece that fits two
+/// different people ("Kapoor" for two Kapoors) stays apart. Names
+/// nobody was seen talking under are dropped when they came off the screen,
+/// where they may be any text on it.
+pub fn tidy(call: &CallNames) -> CallNames {
+    // Every reading, with how often it was read and how long it talked.
+    struct Reading {
+        name: String,
+        plain: String,
+        votes: u32,
+        talk_ms: i64,
+    }
+    let mut readings: Vec<Reading> = Vec::new();
+    let mut add = |name: &str, votes: u32, talk_ms: i64| {
+        let name = name.trim();
+        let plain = plain(name);
+        if plain.chars().filter(|c| c.is_alphabetic()).count() < 2 {
+            return;
+        }
+        match readings.iter_mut().find(|r| r.name == name) {
+            Some(r) => {
+                r.votes += votes;
+                r.talk_ms += talk_ms;
+            }
+            None => readings.push(Reading {
+                name: name.to_string(),
+                plain,
+                votes,
+                talk_ms,
+            }),
+        }
+    };
+    for name in call.people.iter().chain(call.self_name.iter()) {
+        add(name, 1, 0);
+    }
+    for s in &call.speaking {
+        add(&s.name, 1, (s.end_ms - s.start_ms).max(0));
+    }
+
+    // Names seen talking first, longest first, so pieces find the full
+    // names already grouped. Names only seen (any text on the screen, when
+    // it came from the screen) may then lend a group a better spelling,
+    // never start one others join.
+    let len = |r: &Reading| r.plain.chars().count();
+    readings.sort_by(|a, b| {
+        (b.talk_ms > 0)
+            .cmp(&(a.talk_ms > 0))
+            .then(len(b).cmp(&len(a)))
+            .then(b.votes.cmp(&a.votes))
+    });
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for (i, r) in readings.iter().enumerate() {
+        let fits: Vec<usize> = groups
+            .iter()
+            .enumerate()
+            .filter(|(_, g)| {
+                let talked = readings[g[0]].talk_ms > 0;
+                let longest = g.iter().map(|&j| len(&readings[j])).max().unwrap_or(0);
+                talked
+                    && (r.talk_ms > 0 || len(r) <= longest + 4)
+                    && g.iter().any(|&j| same_name(&r.plain, &readings[j].plain))
+            })
+            .map(|(k, _)| k)
+            .collect();
+        match fits.as_slice() {
+            [one] => groups[*one].push(i),
+            _ => groups.push(vec![i]),
+        }
+    }
+
+    // Each group's spelling: a full one, not a piece of another, read
+    // most often.
+    let from_screen = call.platform.starts_with("screen");
+    let mut spelling: Vec<(String, String)> = Vec::new(); // reading -> name
+    let mut people: Vec<String> = Vec::new();
+    for g in &groups {
+        let talked: i64 = g.iter().map(|&j| readings[j].talk_ms).sum();
+        if from_screen && talked == 0 {
+            continue;
+        }
+        let longest = g.iter().map(|&j| len(&readings[j])).max().unwrap_or(0);
+        let full: Vec<usize> = g
+            .iter()
+            .copied()
+            .filter(|&j| len(&readings[j]) * 100 >= longest * 85)
+            .collect();
+        let whole = |j: usize| {
+            !full
+                .iter()
+                .any(|&k| k != j && readings[k].plain.contains(&readings[j].plain))
+        };
+        let Some(best) = full
+            .iter()
+            .copied()
+            .max_by_key(|&j| (whole(j), readings[j].votes, readings[j].talk_ms))
+        else {
+            continue;
+        };
+        let name = readings[best].name.clone();
+        for &j in g {
+            spelling.push((readings[j].name.clone(), name.clone()));
+        }
+        people.push(name);
+    }
+    let renamed = |name: &str| {
+        spelling
+            .iter()
+            .find(|(from, _)| from == name.trim())
+            .map(|(_, to)| to.clone())
+    };
+
+    // Keep the call's own order of people.
+    let mut ordered: Vec<String> = Vec::new();
+    let in_order = call
+        .people
+        .iter()
+        .chain(call.speaking.iter().map(|s| &s.name));
+    for name in in_order {
+        if let Some(to) = renamed(name) {
+            if !ordered.contains(&to) {
+                ordered.push(to);
+            }
+        }
+    }
+    for name in people {
+        if !ordered.contains(&name) {
+            ordered.push(name);
+        }
+    }
+
+    // Two readings of one person talking at once count once.
+    let mut speaking: Vec<Speech> = call
+        .speaking
+        .iter()
+        .filter_map(|s| {
+            Some(Speech {
+                name: renamed(&s.name)?,
+                start_ms: s.start_ms,
+                end_ms: s.end_ms,
+            })
+        })
+        .collect();
+    speaking.sort_by(|a, b| a.name.cmp(&b.name).then(a.start_ms.cmp(&b.start_ms)));
+    let mut joined: Vec<Speech> = Vec::new();
+    for s in speaking {
+        match joined.last_mut() {
+            Some(last) if last.name == s.name && s.start_ms <= last.end_ms => {
+                last.end_ms = last.end_ms.max(s.end_ms);
+            }
+            _ => joined.push(s),
+        }
+    }
+    joined.sort_by_key(|s| s.start_ms);
+
+    CallNames {
+        platform: call.platform.clone(),
+        self_name: call.self_name.as_deref().and_then(renamed),
+        people: ordered,
+        speaking: joined,
+    }
+}
+
+/// A name lower-cased, with only letters, digits and single spaces.
+fn plain(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_lowercase().next().unwrap_or(c)
+            } else {
+                ' '
+            }
+        })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Fewest letters to change, add or drop to make `piece` match some
+/// stretch of `whole`.
+fn edits_to_fit(piece: &str, whole: &str) -> usize {
+    let piece: Vec<char> = piece.chars().collect();
+    let whole: Vec<char> = whole.chars().collect();
+    // Row j: cost of matching all of `piece` so far, ending at whole[j].
+    let mut row = vec![0usize; whole.len() + 1];
+    for (i, &p) in piece.iter().enumerate() {
+        let mut next = vec![i + 1; whole.len() + 1];
+        for (j, &w) in whole.iter().enumerate() {
+            let swap = row[j] + usize::from(p != w);
+            next[j + 1] = swap.min(row[j + 1] + 1).min(next[j] + 1);
+        }
+        row = next;
+    }
+    row.into_iter().min().unwrap_or(0)
+}
+
+/// Whether two plain readings are one name: nearly the same throughout, or
+/// the shorter nearly a piece of the longer.
+fn same_name(a: &str, b: &str) -> bool {
+    let (short, long) = if a.chars().count() <= b.chars().count() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let (n, m) = (short.chars().count(), long.chars().count());
+    if n < 3 {
+        return false;
+    }
+    // About one wrong letter in six.
+    if strsim::levenshtein(short, long) * 6 <= m {
+        return true;
+    }
+    // A short piece only as whole words ("Priya" of "Priya Sharma", not
+    // "Dev" of "Devika"), save the first letter or two the screen may cut
+    // off ("nita" of "Anita"). A longer piece may be cut anywhere.
+    if n < 6 {
+        return whole_words_in(short, long);
+    }
+    edits_to_fit(short, long) * 6 <= n
+}
+
+/// Whether `piece` sits in `whole` ending where a word ends and starting
+/// at most two letters into a word.
+fn whole_words_in(piece: &str, whole: &str) -> bool {
+    let piece: Vec<char> = piece.chars().collect();
+    let whole: Vec<char> = format!(" {whole} ").chars().collect();
+    (1..whole.len().saturating_sub(piece.len()))
+        .filter(|&i| whole[i..i + piece.len()] == piece[..])
+        .any(|i| {
+            whole[i + piece.len()] == ' ' && (1..=3).any(|back| i >= back && whole[i - back] == ' ')
+        })
 }
 
 /// Deletes the names saved beside a recording.
@@ -301,5 +541,126 @@ mod tests {
         remove(&wav);
         assert!(load(&wav).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn speech(name: &str, start_ms: i64, end_ms: i64) -> Speech {
+        Speech {
+            name: name.into(),
+            start_ms,
+            end_ms,
+        }
+    }
+
+    #[test]
+    fn misread_names_become_one_person() {
+        let call = CallNames {
+            platform: "screen-meet".into(),
+            people: vec![
+                "Priya Sharma".into(),
+                "iya Sharma".into(),
+                "Priya Sh rma".into(),
+                "Rahul Sharma".into(),
+                "Sharma".into(),
+                "Anita".into(),
+                "nita".into(),
+                "Present now".into(),
+            ],
+            self_name: None,
+            speaking: vec![
+                speech("Priya Sharma", 0, 2_000),
+                speech("iya Sharma", 1_500, 3_000),
+                speech("Priya Sh rma", 4_000, 5_000),
+                speech("Priya Sharma", 6_000, 7_000),
+                speech("Rahul Sharma", 8_000, 9_000),
+                // Fits both Sharmas: stays apart.
+                speech("Sharma", 10_000, 11_000),
+                speech("nita", 12_000, 13_000),
+                speech("Anita", 13_000, 14_000),
+            ],
+        };
+        let t = tidy(&call);
+        assert_eq!(
+            t.people,
+            vec!["Priya Sharma", "Rahul Sharma", "Sharma", "Anita"]
+        );
+        assert_eq!(
+            t.speaking,
+            vec![
+                speech("Priya Sharma", 0, 3_000),
+                speech("Priya Sharma", 4_000, 5_000),
+                speech("Priya Sharma", 6_000, 7_000),
+                speech("Rahul Sharma", 8_000, 9_000),
+                speech("Sharma", 10_000, 11_000),
+                speech("Anita", 12_000, 14_000),
+            ]
+        );
+    }
+
+    /// `BOLKE_CALL_NAMES=<sidecar> cargo test --lib tidy_a_saved_call -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn tidy_a_saved_call() {
+        let path = std::env::var("BOLKE_CALL_NAMES").unwrap();
+        let call: CallNames =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let t = tidy(&call);
+        println!(
+            "{} readings -> {} people",
+            call.people.len(),
+            t.people.len()
+        );
+        for name in &t.people {
+            let talk: i64 = t
+                .speaking
+                .iter()
+                .filter(|s| &s.name == name)
+                .map(|s| s.end_ms - s.start_ms)
+                .sum();
+            println!("  {name}: {talk} ms");
+        }
+    }
+
+    #[test]
+    fn a_name_seen_on_screen_fixes_a_cut_off_one() {
+        let call = CallNames {
+            platform: "screen-meet".into(),
+            people: vec![
+                "ahul Verma".into(),
+                "Dev Rao".into(),
+                "Rahul Verma".into(),
+                "Dev Rao and Rahul Verma".into(),
+                "Raise hand".into(),
+            ],
+            self_name: None,
+            speaking: vec![
+                speech("ahul Verma", 0, 2_000),
+                speech("Dev Rao", 3_000, 4_000),
+            ],
+        };
+        let t = tidy(&call);
+        assert_eq!(t.people, vec!["Rahul Verma", "Dev Rao"]);
+        assert_eq!(t.speaking[0], speech("Rahul Verma", 0, 2_000));
+    }
+
+    #[test]
+    fn different_people_stay_apart() {
+        for (a, b) in [
+            ("dev", "devika rao"),
+            ("sam lee", "sam roy"),
+            ("rahul", "rohan"),
+            ("vik", "vikram"),
+            ("anita rao", "amit rao"),
+        ] {
+            assert!(!same_name(a, b), "{a} / {b}");
+        }
+        for (a, b) in [
+            ("ita kapoor", "anita kapoor"),
+            ("anita kap or", "anita kapoor"),
+            ("rya mehr", "arya mehra"),
+            ("priya", "priya sharma"),
+            ("nita", "anita"),
+        ] {
+            assert!(same_name(a, b), "{a} / {b}");
+        }
     }
 }

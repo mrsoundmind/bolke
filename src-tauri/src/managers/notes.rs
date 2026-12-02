@@ -936,14 +936,20 @@ fn from_blob(blob: &[u8]) -> Vec<f32> {
 const CALL_SURE: f32 = 0.5;
 /// ...and this many times more than with anyone else's.
 const CALL_AHEAD: f32 = 2.0;
+/// A short call shows little: a voice also takes a name lining up this
+/// much, when that's this many times more than anyone else's.
+const CALL_CLEAR: f32 = 0.3;
+const CALL_FAR_AHEAD: f32 = 4.0;
 /// Below sure, names lining up at least this much are offered as choices.
 const CALL_MAYBE: f32 = 0.15;
 
 /// Names the people a known voice didn't name, from who the call showed
 /// talking at the same moments. Each name goes to one voice, the best
 /// matches first. Unsure voices get the likeliest names as one-tap choices.
-/// Returns the people named for sure.
+/// Returns the people named surely enough to remember their voices.
 fn name_from_call(people: &mut NotePeople, call: &CallNames) -> Vec<(u32, String)> {
+    // One name per person, not one per way the screen misread it.
+    let call = &crate::call_names::tidy(call);
     let first_word = |n: &str| n.split_whitespace().next().unwrap_or("").to_lowercase();
     // A name already on someone (a known voice) isn't free, nor is one with
     // the same first name ("Sam" for "Sam Lee").
@@ -959,7 +965,8 @@ fn name_from_call(people: &mut NotePeople, call: &CallNames) -> Vec<(u32, String
         .collect();
 
     // How long each unnamed voice talked while each name's tile was lit.
-    let mut scores: Vec<(f32, u32, usize)> = Vec::new();
+    // (share, person, name, sure enough to remember the voice)
+    let mut scores: Vec<(f32, u32, usize, bool)> = Vec::new();
     let mut by_person: Vec<(u32, Vec<(f32, usize)>)> = Vec::new();
     for person in people.people.iter().filter(|p| p.name.is_none()) {
         let lines: Vec<&NoteLine> = people
@@ -993,25 +1000,27 @@ fn name_from_call(people: &mut NotePeople, call: &CallNames) -> Vec<(u32, String
         shares.sort_by(|a, b| b.0.total_cmp(&a.0));
         if let Some(&(best, k)) = shares.first() {
             let next = shares.get(1).map_or(0.0, |s| s.0);
-            if best >= CALL_SURE && best >= next * CALL_AHEAD {
-                scores.push((best, person.id, k));
+            let sure = best >= CALL_SURE && best >= next * CALL_AHEAD;
+            let clear = best >= CALL_CLEAR && best >= next * CALL_FAR_AHEAD;
+            if sure || clear {
+                scores.push((best, person.id, k, sure));
             }
         }
         by_person.push((person.id, shares));
     }
 
     scores.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let mut sure: Vec<(u32, String)> = Vec::new();
+    let mut named: Vec<(u32, String, bool)> = Vec::new();
     let mut used: Vec<usize> = Vec::new();
-    for (_, person, k) in scores {
-        if used.contains(&k) || sure.iter().any(|(p, _)| *p == person) {
+    for (_, person, k, remember) in scores {
+        if used.contains(&k) || named.iter().any(|(p, _, _)| *p == person) {
             continue;
         }
         used.push(k);
-        sure.push((person, free[k].clone()));
+        named.push((person, free[k].clone(), remember));
     }
     for p in people.people.iter_mut() {
-        if let Some((_, name)) = sure.iter().find(|(id, _)| *id == p.id) {
+        if let Some((_, name, _)) = named.iter().find(|(id, _, _)| *id == p.id) {
             p.name = Some(name.clone());
             p.guessed = true;
             p.from_call = true;
@@ -1030,7 +1039,12 @@ fn name_from_call(people: &mut NotePeople, call: &CallNames) -> Vec<(u32, String
                 .unwrap_or_default();
         }
     }
-    sure
+    // Only clear-cut names teach Bolke the voice for later meetings.
+    named
+        .into_iter()
+        .filter(|(_, _, remember)| *remember)
+        .map(|(person, name, _)| (person, name))
+        .collect()
 }
 
 /// Gives people the names of known voices they match, each name once, the

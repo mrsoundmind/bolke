@@ -249,6 +249,10 @@ pub fn tab_still_open(id: &str, place: &CallPlace) -> Option<bool> {
         // The browser quit, or said nothing.
         return Some(false);
     }
+    if tabs.iter().all(|t| t.url.is_none()) {
+        // Only window titles: can't tell.
+        return None;
+    }
     Some(tabs.iter().any(|t| t.url.as_deref() == Some(url)))
 }
 
@@ -299,6 +303,41 @@ end tell"#
     }
 
     pub fn tabs(id: &str) -> Vec<Tab> {
+        let tabs = listed_tabs(id);
+        if !tabs.is_empty() {
+            return tabs;
+        }
+        // Its windows' titles name their showing tabs: enough to tell a
+        // call, though not to follow its tab.
+        window_titles(id)
+            .into_iter()
+            .map(|title| Tab { url: None, title })
+            .collect()
+    }
+
+    extern "C" {
+        fn bolke_window_titles(bundle_id: *const std::ffi::c_char) -> *mut std::ffi::c_char;
+        fn bolke_free_string(s: *mut std::ffi::c_char);
+    }
+
+    fn window_titles(id: &str) -> Vec<String> {
+        let Ok(id) = std::ffi::CString::new(id) else {
+            return Vec::new();
+        };
+        // SAFETY: the bridge returns a strdup'd C string (or null), freed here.
+        let text = unsafe {
+            let raw = bolke_window_titles(id.as_ptr());
+            if raw.is_null() {
+                return Vec::new();
+            }
+            let text = std::ffi::CStr::from_ptr(raw).to_string_lossy().into_owned();
+            bolke_free_string(raw);
+            text
+        };
+        serde_json::from_str(&text).unwrap_or_default()
+    }
+
+    fn listed_tabs(id: &str) -> Vec<Tab> {
         // Only a browser that's running (it holds the microphone), so asking
         // never opens one.
         if !scriptable(id) || id.contains('"') {
@@ -311,7 +350,15 @@ end tell"#
             return Vec::new();
         };
         if !out.status.success() {
-            log::debug!(
+            // Once: the same browser is asked every few seconds.
+            static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            let level = if SAID.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                log::Level::Debug
+            } else {
+                log::Level::Info
+            };
+            log::log!(
+                level,
                 "The browser didn't list its tabs: {}",
                 String::from_utf8_lossy(&out.stderr).trim()
             );
