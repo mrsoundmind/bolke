@@ -24,7 +24,7 @@
     "settings": "Settings",
     "more": "More",
     "onDeviceTitle": "100% on-device",
-    "onDeviceBody": "Your voice never leaves this Mac. No account, no cloud.",
+    "onDeviceBody": "आपकी आवाज़ कभी आपके डिवाइस से बाहर नहीं जाती। न खाता, न क्लाउड।",
     "notes": "Notes",
     "meetings": "Meetings",
     "todo": "To-do"
@@ -1063,7 +1063,7 @@
     "settingsTitle": "Settings",
     "settingsSubtitle": "Shortcut, languages, voice model and sound.",
     "historyTitle": "History",
-    "historySubtitle": "Everything you've said, stored only on this Mac.",
+    "historySubtitle": "आपने जो कुछ कहा, सब सिर्फ़ आपके डिवाइस पर सहेजा गया।",
     "shortcutGroup": "Shortcut"
   },
   "notes": {

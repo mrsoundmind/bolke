@@ -24,7 +24,7 @@
     "settings": "Settings",
     "more": "More",
     "onDeviceTitle": "100% on-device",
-    "onDeviceBody": "Your voice never leaves this Mac. No account, no cloud.",
+    "onDeviceBody": "Гласът ви никога не напуска устройството ви. Без акаунт, без облак.",
     "notes": "Notes",
     "meetings": "Meetings",
     "todo": "To-do"
@@ -1063,7 +1063,7 @@
     "settingsTitle": "Settings",
     "settingsSubtitle": "Shortcut, languages, voice model and sound.",
     "historyTitle": "History",
-    "historySubtitle": "Everything you've said, stored only on this Mac.",
+    "historySubtitle": "Всичко, което сте казали, се пази само на вашето устройство.",
     "shortcutGroup": "Shortcut"
   },
   "notes": {

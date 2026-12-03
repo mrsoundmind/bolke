@@ -24,7 +24,7 @@
     "settings": "Settings",
     "more": "More",
     "onDeviceTitle": "100% on-device",
-    "onDeviceBody": "Your voice never leaves this Mac. No account, no cloud.",
+    "onDeviceBody": "Giọng nói của bạn không bao giờ rời khỏi thiết bị. Không tài khoản, không đám mây.",
     "notes": "Notes",
     "meetings": "Meetings",
     "todo": "To-do"
@@ -1063,7 +1063,7 @@
     "settingsTitle": "Settings",
     "settingsSubtitle": "Shortcut, languages, voice model and sound.",
     "historyTitle": "History",
-    "historySubtitle": "Everything you've said, stored only on this Mac.",
+    "historySubtitle": "Mọi điều bạn đã nói, chỉ lưu trên thiết bị của bạn.",
     "shortcutGroup": "Shortcut"
   },
   "notes": {
